@@ -10,15 +10,16 @@ use App\Http\Controllers\Controller;
 use App\Models\AdoptionApplication;
 use App\Models\Pet;
 use App\Models\User;
-use App\Services\AuditLogService;
 use App\Services\AdopterHistoryService;
+use App\Services\AuditLogService;
 use App\Services\DocumentVerificationNotificationService;
 use App\Services\DocumentVerificationService;
 use App\Services\EmailNotificationService;
-use App\Services\ReservationQueueService;
 use App\Services\Matching\ApplicantRankingService;
-use App\Support\ManilaTime;
+use App\Services\Matching\ApplicationMatchService;
+use App\Services\ReservationQueueService;
 use App\Support\ApplicationListFilters;
+use App\Support\ManilaTime;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -33,7 +34,7 @@ class ApplicationController extends Controller
         private ReservationQueueService $reservationQueue,
         private DocumentVerificationNotificationService $documentNotifications,
         private DocumentVerificationService $documentVerification,
-        private \App\Services\Matching\ApplicationMatchService $matching,
+        private ApplicationMatchService $matching,
         private ApplicantRankingService $ranking,
         private EmailNotificationService $emailNotifications,
         private AdopterHistoryService $adopterHistory,

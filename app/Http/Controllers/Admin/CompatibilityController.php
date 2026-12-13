@@ -13,6 +13,7 @@ class CompatibilityController extends Controller
     public function index(ApplicantRankingService $ranking, AdopterHistoryService $history)
     {
         $applications = $this->withPetRanks($ranking->rankApplicants(), $ranking);
+
         return view('admin.compatibility.index', [
             'applications' => $applications, 'pet' => null, 'ranking' => $ranking,
             'historySummaries' => $history->summariesForApplications($applications),
@@ -22,6 +23,7 @@ class CompatibilityController extends Controller
     public function forPet(Pet $pet, ApplicantRankingService $ranking, AdopterHistoryService $history)
     {
         $applications = $this->withPetRanks($ranking->rankApplicants($pet), $ranking);
+
         return view('admin.compatibility.index', [
             'applications' => $applications, 'pet' => $pet, 'ranking' => $ranking,
             'historySummaries' => $history->summariesForApplications($applications),

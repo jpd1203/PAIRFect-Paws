@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Enums\ApplicationStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AdoptionApplication;
 use App\Support\ApplicationListFilters;
@@ -31,7 +32,7 @@ final class AdoptionApplicationsReportController extends Controller
                     ManilaTime::format($application->created_at, 'Y-m-d H:i'),
                     $application->status_display,
                     $application->interview_date ? ManilaTime::format($application->interview_date, 'Y-m-d H:i') : '',
-                    $application->status === \App\Enums\ApplicationStatus::Approved
+                    $application->status === ApplicationStatus::Approved
                         ? ManilaTime::format($application->adopted_at ?? $application->queue_closed_at ?? $application->updated_at, 'Y-m-d H:i')
                         : '',
                 ]);
@@ -44,5 +45,4 @@ final class AdoptionApplicationsReportController extends Controller
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }
-
 }
