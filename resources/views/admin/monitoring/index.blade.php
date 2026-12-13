@@ -6,10 +6,9 @@
 @section('content')
     @php
         $now = \Carbon\Carbon::now('Asia/Manila');
-        $workflowReadOnly = $workflowReadOnly ?? false;
 
         // Helper to extract report payload for view modal
-        $buildReportPayload = function ($checkIn) use ($workflowReadOnly) {
+        $buildReportPayload = function ($checkIn) {
             $survey = is_array($checkIn->survey_data) ? $checkIn->survey_data : [];
             $verification = is_array(data_get($survey, '_verification'))
                 ? data_get($survey, '_verification')
@@ -38,7 +37,7 @@
                 'adopter' => $checkIn->user?->full_name ?: 'Unknown adopter',
                 'pet' => $checkIn->pet?->name ?: 'Unknown pet',
                 'milestone' => $checkIn->milestone_display,
-                'due_date' => $checkIn->due_date?->format('M j, Y') ?? 'Not scheduled',
+                'due_date' => $checkIn->due_date->format('M j, Y'),
                 'submitted_date' => $checkIn->submitted_date
                     ? \App\Support\ManilaTime::format($checkIn->submitted_date, 'M j, Y g:i A')
                     : 'Not submitted',
@@ -68,8 +67,7 @@
                     ? \App\Support\ManilaTime::format($checkIn->follow_up_submitted_at, 'M j, Y g:i A')
                     : null,
                 'can_resolve' => $checkIn->is_flagged && !$checkIn->resolved_at,
-                'resolve_url' => $workflowReadOnly ? $checkIn->resolve_url : route('admin.monitoring.resolve', $checkIn),
-                'case_history' => $checkIn->case_history_summary,
+                'resolve_url' => route('admin.monitoring.resolve', $checkIn),
                 'verification_method' => data_get($verification, 'method') ?: 'Not available',
                 'challenge_id' => data_get($verification, 'capture_challenge_id') ?: 'Not available',
                 'challenge_issued_at' => \App\Support\ManilaTime::parseAndFormat(
@@ -89,7 +87,7 @@
                     'M j, Y g:i A',
                     '',
                 ),
-                'video_url' => filled($checkIn->video_path) ? ($workflowReadOnly ? route('admin.research.video', $checkIn->id) : route('admin.monitoring.video', $checkIn)) : null,
+                'video_url' => filled($checkIn->video_path) ? route('admin.monitoring.video', $checkIn) : null,
                 'photo_url' => filled($checkIn->photo_path) ? route('admin.monitoring.photo', $checkIn) : null,
             ];
         };
@@ -97,40 +95,37 @@
         // Group check-ins by adoption application
         $adoptions = $checkIns
             ->groupBy('application_id')
-            ->map(function ($logs, $appId) use ($workflowReadOnly) {
+            ->map(function ($logs, $appId) use ($buildReportPayload, $now) {
                 $firstLog = $logs->first();
                 $application = $firstLog->adoptionApplication;
                 $user = $application?->user;
                 $pet = $application?->pet;
 
                 // Sort logs chronologically
-                $sortedLogs = ($workflowReadOnly ? $logs : $logs->sortBy('scheduled_date'))->values();
+                $sortedLogs = $logs->sortBy('scheduled_date')->values();
 
                 // Compute overall adoption status
                 $statuses = $sortedLogs->pluck('status_slug')->all();
-                $scenarioEnded = $workflowReadOnly && $sortedLogs->contains(
-                    fn ($log) => $log->resolution_outcome === \App\Enums\ResolutionOutcome::PetReturned
-                );
                 if (in_array('flagged', $statuses, true)) {
                     $overallStatus = 'flagged';
                 } elseif (in_array('overdue', $statuses, true)) {
                     $overallStatus = 'overdue';
                 } elseif (in_array('pending', $statuses, true)) {
                     $overallStatus = 'pending';
-                } elseif ($scenarioEnded || collect($statuses)->every(fn($s) => $s === 'completed')) {
+                } elseif (collect($statuses)->every(fn($s) => $s === 'completed')) {
                     $overallStatus = 'completed';
                 } else {
                     $overallStatus = 'upcoming';
                 }
 
                 // Latest submitted report
-                $submittedLogs = $sortedLogs->whereNotNull('submitted_date');
-                $latestSubmitted = ($workflowReadOnly
-                    ? $submittedLogs->sortBy([['submitted_date', 'desc'], ['id', 'desc']])
-                    : $submittedLogs->sortByDesc('submitted_date'))->first();
+                $latestSubmitted = $sortedLogs
+                    ->whereNotNull('submitted_date')
+                    ->sortByDesc('submitted_date')
+                    ->first();
 
                 // Next pending/overdue/upcoming check-in
-                $nextCheckIn = $scenarioEnded ? null : $sortedLogs
+                $nextCheckIn = $sortedLogs
                     ->whereNull('submitted_date')
                     ->first();
 
@@ -152,7 +147,7 @@
                     'latest_submitted' => $latestSubmitted,
                     'next_check_in' => $nextCheckIn,
                     'primary_check_in' => $primaryCheckIn,
-                    'adopted_at' => $workflowReadOnly ? $application?->approved_at : ($application?->adopted_at ?? $firstLog->created_at),
+                    'adopted_at' => $application?->adopted_at ?? $firstLog->created_at,
                 ];
             })
             ->values();
@@ -431,11 +426,7 @@
                                         {{ $nextCheck->milestone_display }}
                                     </p>
                                     <p class="truncate text-xs text-muted mt-0.5">
-                                        @if($nextCheck->due_date)
-                                            {{ $nextCheck->status_slug === 'overdue' ? 'Was due' : 'Due' }} {{ $nextCheck->due_date->format('M j, Y') }}
-                                        @else
-                                            Available now
-                                        @endif
+                                        {{ $nextCheck->status_slug === 'overdue' ? 'Was due' : 'Due' }} {{ $nextCheck->due_date->format('M j, Y') }}
                                     </p>
                                 @else
                                     <p class="text-sm font-medium text-completed-fg flex items-center gap-1.5">
@@ -462,14 +453,7 @@
 
                             {{-- Col 6: Primary Quick Action Button --}}
                             <div class="flex justify-center">
-                                @if ($workflowReadOnly && $latestSub && $adoption->overall_status !== 'flagged')
-                                    <button type="button" class="btn btn-secondary w-[130px] h-[36px]"
-                                        data-report="{{ json_encode($buildReportPayload($latestSub), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}" onclick="openMonitoringViewModal(this)">
-                                        <i class="fa-solid fa-file-lines text-muted"></i> View Report
-                                    </button>
-                                @elseif ($workflowReadOnly && !$latestSub)
-                                    <span class="text-xs text-muted font-medium">Awaiting report</span>
-                                @elseif ($adoption->overall_status === 'flagged')
+                                @if ($adoption->overall_status === 'flagged')
                                     <button
                                         type="button"
                                         class="btn btn-secondary w-[130px] h-[36px]"
@@ -559,7 +543,7 @@
                                                     {{ $log->milestone_display }}
                                                 </td>
                                                 <td class="py-2.5 pr-4 text-muted">
-                                                    {{ $log->due_date?->format('M j, Y') ?? '—' }}
+                                                    {{ $log->due_date->format('M j, Y') }}
                                                 </td>
                                                 <td class="py-2.5 pr-4 text-muted">
                                                     @if ($log->submitted_date)
@@ -584,9 +568,7 @@
                                                     @endif
                                                 </td>
                                                 <td class="py-2.5 pr-4 text-muted">
-                                                    @if($workflowReadOnly)
-                                                        —
-                                                    @elseif($log->has_presentation_demo)
+                                                    @if($log->has_presentation_demo)
                                                         {{ $log->display_reminders_sent }} demo / {{ $log->reminders_sent }} official
                                                     @else
                                                         {{ $log->reminders_sent }} sent
@@ -603,7 +585,7 @@
                                                             <i class="fa-solid fa-eye"></i> View
                                                         </button>
 
-                                                        @if (!$workflowReadOnly && !$log->submitted_date && $log->status_slug !== 'upcoming' && !$log->has_presentation_demo)
+                                                        @if (!$log->submitted_date && $log->status_slug !== 'upcoming' && !$log->has_presentation_demo)
                                                             <button
                                                                 type="button"
                                                                 class="btn btn-yellow btn-sm !text-xs !py-1 !px-2.5"
@@ -615,9 +597,7 @@
                                                             </button>
                                                         @endif
 
-                                                        @if($workflowReadOnly && !$log->flag_url && !$log->display_is_flagged)
-                                                            {{-- Research actions require an actual submitted report. --}}
-                                                        @elseif($log->has_presentation_demo)
+                                                        @if($log->has_presentation_demo)
                                                             @if(auth()->user()->isAdmin())
                                                                 <a class="btn btn-secondary btn-sm !text-xs" href="{{ route('admin.post-adoption-demo.index', ['application_id' => $log->application_id]) }}">Demo controls</a>
                                                             @endif
@@ -625,7 +605,7 @@
                                                             <button
                                                                 type="button"
                                                                 class="btn btn-danger btn-sm !text-xs !py-1 !px-2.5"
-                                                                data-action="{{ $log->flag_url ?? route('admin.monitoring.flag', $log) }}"
+                                                                data-action="{{ route('admin.monitoring.flag', $log) }}"
                                                                 data-summary="{{ $logSummary }}"
                                                                 onclick="openMonitoringFlagModal(this)"
                                                             >
@@ -773,7 +753,7 @@
                                         <p class="text-[14px] font-medium {{ $nextCheck->status_slug === 'overdue' ? 'text-overdue-fg font-bold' : 'text-ink' }} truncate">
                                             {{ $nextCheck->milestone_display }}
                                         </p>
-                                        <p class="text-xs text-muted truncate">{{ $nextCheck->due_date?->format('M j') ?? 'Available now' }}</p>
+                                        <p class="text-xs text-muted truncate">{{ $nextCheck->due_date->format('M j') }}</p>
                                     @else
                                         <p class="text-sm font-medium text-completed-fg">All done</p>
                                     @endif
@@ -859,7 +839,7 @@
                                                         {{ $log->milestone_display }}
                                                     </td>
                                                     <td class="py-2.5 pr-4 text-muted">
-                                                        {{ $log->due_date?->format('M j, Y') ?? '—' }}
+                                                        {{ $log->due_date->format('M j, Y') }}
                                                     </td>
                                                     <td class="py-2.5 pr-4 text-muted">
                                                         @if ($log->submitted_date)
@@ -886,9 +866,7 @@
                                                     </td>
 
                                                     <td class="py-2.5 pr-4 text-muted">
-                                                        @if($workflowReadOnly)
-                                                            —
-                                                        @elseif($log->has_presentation_demo)
+                                                        @if($log->has_presentation_demo)
                                                             {{ $log->display_reminders_sent }} demo / {{ $log->reminders_sent }} official
                                                         @else
                                                             {{ $log->reminders_sent }} sent
@@ -907,7 +885,7 @@
                                                             </button>
 
                                                             {{-- Remind --}}
-                                                            @if (!$workflowReadOnly && !$log->submitted_date && $log->status_slug !== 'upcoming' && !$log->has_presentation_demo)
+                                                            @if (!$log->submitted_date && $log->status_slug !== 'upcoming' && !$log->has_presentation_demo)
                                                                 <button type="button" class="btn btn-yellow btn-sm !text-xs !py-1 !px-2.5" data-action="{{ route('admin.monitoring.reminder', $log) }}"
                                                                     data-summary="{{ $logSummary }}"
                                                                     onclick="openMonitoringReminderModal(this)"
@@ -917,15 +895,13 @@
                                                             @endif
 
                                                             {{-- Flag --}}
-                                                            @if($workflowReadOnly && !$log->flag_url && !$log->display_is_flagged)
-                                                                {{-- Research actions require an actual submitted report. --}}
-                                                            @elseif($log->has_presentation_demo)
+                                                            @if($log->has_presentation_demo)
                                                                 @if(auth()->user()->isAdmin())
                                                                     <a class="btn btn-secondary btn-sm !text-xs" href="{{ route('admin.post-adoption-demo.index', ['application_id' => $log->application_id]) }}">Demo controls</a>
                                                                 @endif
                                                             @elseif (!$log->display_is_flagged)
                                                                 <button type="button" class="btn btn-danger btn-sm !text-xs !py-1 !px-2.5"
-                                                                    data-action="{{ $log->flag_url ?? route('admin.monitoring.flag', $log) }}"
+                                                                    data-action="{{ route('admin.monitoring.flag', $log) }}"
                                                                     data-summary="{{ $logSummary }}"
                                                                     onclick="openMonitoringFlagModal(this)"
                                                                 >
@@ -1073,12 +1049,6 @@
                     <div>Resolved By: <span id="monitoringViewResolvedBy"></span></div>
                     <div>Resolved At: <span id="monitoringViewResolvedAt"></span></div>
                     <div class="mt-2">Resolution Note: <p id="monitoringViewResolutionNote" class="whitespace-pre-wrap"></p></div>
-                    @if($workflowReadOnly)
-                        <details id="monitoringViewHistory" class="mt-2 hidden">
-                            <summary class="font-semibold cursor-pointer">Case history</summary>
-                            <p id="monitoringViewHistoryText" class="mt-2 whitespace-pre-wrap"></p>
-                        </details>
-                    @endif
                     <div id="monitoringViewReturnDetails" class="mt-2 hidden border-t border-gray-200 pt-2">
                         <div>Return Date: <span id="monitoringViewReturnDate"></span></div>
                         <div>Return Reason: <span id="monitoringViewReturnReason"></span></div>
@@ -1140,7 +1110,7 @@
             </div>
         </div>
     </div>
-    @include('admin.monitoring._return-confirmation', ['researchMonitoring' => $workflowReadOnly])
+    @include('admin.monitoring._return-confirmation')
 @endsection
 
 @push('scripts')
@@ -1454,12 +1424,6 @@
             setMonitoringText('monitoringViewFlagReasons', data.flag_reasons);
             setMonitoringText('monitoringViewResolutionOutcome', data.resolution_outcome);
             setMonitoringText('monitoringViewResolutionNote', data.resolution_note);
-            const history = document.getElementById('monitoringViewHistory');
-            if (history) {
-                history.removeAttribute('open');
-                history.classList.toggle('hidden', !data.case_history);
-                setMonitoringText('monitoringViewHistoryText', data.case_history);
-            }
             setMonitoringText('monitoringViewResolvedBy', data.resolved_by);
             setMonitoringText('monitoringViewResolvedAt', data.resolved_at);
             setMonitoringText('monitoringViewReturnDate', data.return_date);
@@ -1476,7 +1440,7 @@
             const resolutionForm = document.getElementById('monitoringViewResolveForm');
             if (resolutionForm) {
                 resolutionForm.classList.toggle('hidden', !data.can_resolve);
-                resolutionForm.action = data.resolve_url || '';
+                resolutionForm.action = data.resolve_url;
                 resolutionForm.reset();
                 resolutionForm.querySelector('[data-resolution-outcome]').dispatchEvent(new Event('change'));
             }

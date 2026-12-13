@@ -14,9 +14,6 @@ use App\Services\PostAdoptionScheduleService;
 use App\Services\PostAdoptionWebDemoService;
 use App\Services\RecoverableEmailDispatcher;
 use App\Services\VideoDurationProbe;
-use App\Support\ManilaTime;
-use App\Support\ResearchAdminRecords;
-use App\Support\ResearchMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -72,13 +69,6 @@ class MonitoringController extends Controller
 
     public function myCheckins(Request $request): View
     {
-        if (ResearchMode::ready()) {
-            $logs = app(ResearchAdminRecords::class)->checkIns($request->user()->id);
-            $groupedLogs = $logs->groupBy('application_id');
-
-            return view('monitoring.my-checkins', compact('groupedLogs', 'logs'));
-        }
-
         $logs = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->with(['adoptionApplication.pet'])
@@ -137,13 +127,6 @@ class MonitoringController extends Controller
      */
     public function flaggedNotice(Request $request): View
     {
-        if (ResearchMode::ready()) {
-            return view('monitoring.flagged-notice', [
-                'flaggedLogs' => app(ResearchAdminRecords::class)->flaggedCheckIns($request->user()->id),
-                'researchMonitoring' => true,
-            ]);
-        }
-
         $flaggedLogs = $this->ownedApprovedLogs($request)
             ->orderByDesc('updated_at')
             ->orderByDesc('id')
@@ -199,7 +182,7 @@ class MonitoringController extends Controller
                 'success' => true,
                 'message' => 'Follow-up update submitted successfully.',
                 'follow_up_notes' => $log->follow_up_notes,
-                'follow_up_submitted_at' => ManilaTime::format($log->follow_up_submitted_at, 'M j, Y g:i A'),
+                'follow_up_submitted_at' => \App\Support\ManilaTime::format($log->follow_up_submitted_at, 'M j, Y g:i A'),
             ]);
         }
 

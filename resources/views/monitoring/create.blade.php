@@ -2,13 +2,11 @@
 @section('title', 'Submit Welfare Report')
 
 @php
-    $researchReport = isset($researchPlacement);
-    $milestoneValue = $researchReport ? $researchMilestone : ($log->milestone?->value ?? (string) $log->milestone);
-    $petName = $researchReport ? $researchPlacement->pet->name : $log->adoptionApplication->pet->name;
+    $milestoneValue = $log->milestone?->value ?? (string) $log->milestone;
     $milestoneLabel = match ($milestoneValue) {
-        'ThreeDays', '3_days', '3-day' => '3-Day',
-        'ThreeWeeks', '3_weeks', '3-week' => '3-Week',
-        'ThreeMonths', '3_months', '3-month' => '3-Month',
+        'ThreeDays', '3_days' => '3-Day',
+        'ThreeWeeks', '3_weeks' => '3-Week',
+        'ThreeMonths', '3_months' => '3-Month',
         default => 'Post-Adoption',
     };
 @endphp
@@ -23,29 +21,26 @@
         </button> 
     </div>
     <div class="heading-text">
-        <h2>{{ $researchReport ? 'Post-Adoption Check-In' : 'Submit Welfare Report' }}</h2>
-        <p>{{ $milestoneLabel }} check-in for <strong>{{ $petName }}</strong></p>
+        <h2>Submit Welfare Report</h2>
+        <p>{{ $milestoneLabel }} check-in for <strong>{{ $log->adoptionApplication->pet->name }}</strong></p>
     </div>
 
     <div class="card post-adoption-report-card">
         <form
             method="POST"
-            action="{{ $researchReport ? route('research.checkin', $researchPlacement) : route('monitoring.submit', $log) }}"
+            action="{{ route('monitoring.submit', $log) }}"
             enctype="multipart/form-data"
             data-post-adoption-camera-form
             data-success-url="{{ route('monitoring.my-checkins') }}"
-            data-camera-challenge-url="{{ $researchReport ? route('research.capture-challenge', [$researchPlacement, $researchMilestone]) : route('monitoring.capture-challenge', $log) }}"
+            data-camera-challenge-url="{{ route('monitoring.capture-challenge', $log) }}"
         >
             @csrf
-            @if($researchReport)
-                <input type="hidden" name="milestone" value="{{ $researchMilestone }}">
-            @endif
             <input type="hidden" name="camera_captured_at" value="" data-camera-captured-at>
             <input type="hidden" name="recording_duration_ms" value="" data-camera-recording-duration>
 
             <div class="form-grid">
             <div class="form-group">
-                <label for="pet_current_status">Current Status of {{ $petName }}*</label>
+                <label for="pet_current_status">Current Status of {{ $log->adoptionApplication->pet->name }}*</label>
                 <div class="select-wrapper">
                     <select id="pet_current_status" name="pet_current_status" required>
                         <option value="">Select current status</option>
@@ -118,9 +113,8 @@
             <section class="post-adoption-camera" data-camera-capture aria-labelledby="liveVideoHeading">
                 <div class="post-adoption-camera__heading">
                     <div>
-                        <h2 id="liveVideoHeading">{{ $researchReport ? 'Live 3-second video*' : 'Live 3-second welfare video*' }}</h2>
+                        <h2 id="liveVideoHeading">Live 3-second welfare video*</h2>
                         <p>Record a current video using this device's camera. Gallery uploads are not accepted.</p>
-                        @if($researchReport)<p>Use a safe practice subject. Keep other people and personal information out of view.</p>@endif
                     </div>
                     <span class="post-adoption-camera__badge">3-second live recording</span>
                 </div>

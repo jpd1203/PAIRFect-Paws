@@ -10,9 +10,7 @@
     <div class="border-b border-[#e2ddd7] px-6 py-4 bg-secondary-bg">
         <h3 class="text-base font-bold text-text-dark font-primary m-0">Adopter Confirmation</h3>
         <p class="mt-0.5 text-xs text-[#777] m-0">
-            {{ ($workflowReadOnly ?? false)
-                ? ($isReceived ? 'Receipt confirmation recorded.' : 'The adopter has not confirmed receipt in the application.')
-                : ($isReceived ? 'Receipt confirmed.' : 'The adopter must confirm receipt separately from staff release.') }}
+            {{ $isReceived ? 'Receipt confirmed.' : 'The adopter must confirm receipt separately from staff release.' }}
         </p>
     </div>
 
@@ -32,9 +30,9 @@
             <div class="min-w-0 flex-1">
                 <p class="text-sm font-bold text-text-dark m-0">
                     @if ($isReceived)
-                        {{ ($workflowReadOnly ?? false) ? 'Confirmation recorded' : 'Confirmed received' }}
+                        Confirmed received
                     @elseif ($isFailed)
-                        {{ ($workflowReadOnly ?? false) ? 'Reported not received' : 'Adopter says the pet never arrived' }}
+                        Adopter says the pet never arrived
                     @else
                         Waiting on adopter receipt confirmation
                     @endif
@@ -50,9 +48,9 @@
                         </p>
                     @endif
                     @if ($isReceived && $record->receipt_proof_path)
-                        <a href="{{ ($workflowReadOnly ?? false) ? route('admin.research.receipt-photo', $record->id) : route('handover.receipt-proof', $record) }}" target="_blank" rel="noopener" class="inline-block mt-2 text-xs font-semibold text-primary underline">{{ ($workflowReadOnly ?? false) ? 'View supporting practice photo' : 'View adopter Proof of Receipt photo' }}</a>
+                        <a href="{{ route('handover.receipt-proof', $record) }}" target="_blank" rel="noopener" class="inline-block mt-2 text-xs font-semibold text-primary underline">View adopter Proof of Receipt photo</a>
                     @endif
-                @elseif(!($workflowReadOnly ?? false))
+                @else
                     <p class="mt-1 text-xs text-text-muted m-0">
                         Confirmation request sent to {{ $record->adopter_phone }} and {{ $record->adopter_email }}.
                         Delivery follow-up uses the confirmed window: receipt reminder after one hour, staff follow-up after three hours.
@@ -62,7 +60,7 @@
         </div>
 
         <!-- Non-Response Follow-up (When awaiting confirmation) -->
-        @if (!$outcome && !($workflowReadOnly ?? false))
+        @if (!$outcome)
             <div class="rounded-xl border border-[#e2ddd7] bg-secondary-bg p-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -90,7 +88,7 @@
         @endif
 
         <!-- Reopen Handover Section -->
-        @if (($isFailed || !$isReceived) && !($workflowReadOnly ?? false))
+        @if ($isFailed || !$isReceived)
             <div class="rounded-xl border border-[#e2ddd7] bg-secondary-bg p-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>

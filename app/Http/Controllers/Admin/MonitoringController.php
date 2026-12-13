@@ -16,8 +16,6 @@ use App\Services\AuditLogService;
 use App\Services\EmailNotificationService;
 use App\Services\PostAdoptionClock;
 use App\Services\PostAdoptionScheduleService;
-use App\Support\ResearchAdminRecords;
-use App\Support\ResearchMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,17 +29,8 @@ class MonitoringController extends Controller
 {
     public function __construct(private EmailNotificationService $notifications) {}
 
-    public function index(ResearchAdminRecords $research)
+    public function index()
     {
-        if (ResearchMode::ready()) {
-            $checkIns = $research->checkIns();
-
-            return view('admin.monitoring.index', [
-                'checkIns' => $checkIns, 'statusCounts' => $checkIns->countBy('status_slug')->all(),
-                'staffHandlers' => $this->staffHandlers(), 'workflowReadOnly' => true,
-            ]);
-        }
-
         $checkIns = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->with(['adoptionApplication.user', 'adoptionApplication.pet', 'resolvedBy', 'returnHandledBy'])
@@ -54,21 +43,14 @@ class MonitoringController extends Controller
             ->countBy(fn (PostAdoptionLog $log): string => $log->status_slug)
             ->all();
 
-        $staffHandlers = $this->staffHandlers();
+        $staffHandlers = User::query()->whereIn('role', [Role::Administrator->value, Role::Volunteer->value])
+            ->where('is_active', true)->orderBy('first_name')->orderBy('last_name')->get();
 
         return view('admin.monitoring.index', compact('checkIns', 'statusCounts', 'staffHandlers'));
     }
 
-    public function flagged(ResearchAdminRecords $research)
+    public function flagged()
     {
-        if (ResearchMode::ready()) {
-            return view('admin.monitoring.flagged', [
-                'flagged' => $research->flaggedCheckIns(),
-                'staffHandlers' => $this->staffHandlers(),
-                'researchMonitoring' => true,
-            ]);
-        }
-
         $flagged = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->with(['adoptionApplication.user', 'adoptionApplication.pet', 'resolvedBy', 'returnHandledBy'])
@@ -77,15 +59,10 @@ class MonitoringController extends Controller
             ->get()
             ->filter(fn (PostAdoptionLog $log): bool => $log->display_is_flagged);
 
-        $staffHandlers = $this->staffHandlers();
+        $staffHandlers = User::query()->whereIn('role', [Role::Administrator->value, Role::Volunteer->value])
+            ->where('is_active', true)->orderBy('first_name')->orderBy('last_name')->get();
 
         return view('admin.monitoring.flagged', compact('flagged', 'staffHandlers'));
-    }
-
-    private function staffHandlers()
-    {
-        return User::query()->whereIn('role', [Role::Administrator->value, Role::Volunteer->value])
-            ->where('is_active', true)->orderBy('first_name')->orderBy('last_name')->get();
     }
 
     /** Stream a submitted welfare photo through a staff-authenticated route. */

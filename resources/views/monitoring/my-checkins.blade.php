@@ -56,12 +56,7 @@
                                         @endif
                                     "></span>
 
-                                    <strong> {{ $log->milestone->shortLabel() }}</strong>
-                                    @if($log->scheduled_date)
-                                        &middot; Due:{{ $log->scheduled_date->format('F j, Y') }}
-                                    @elseif($log->display_status === 'Pending')
-                                        &middot; Ready now
-                                    @endif
+                                    <strong> {{ $log->milestone->shortLabel() }}</strong>&middot; Due:{{ $log->scheduled_date->format('F j, Y') }}
                                 </div>
 
                                 <div class="schedule-actions">
@@ -80,7 +75,7 @@
                                     {{-- Flagged / Resolution status --}}
                                     @if($log->resolution_outcome)
                                         @if($log->resolved_at)
-                                            <span class="badge badge-completed"><i class="fa-solid fa-circle-check mr-1"></i> {{ $log->resolution_outcome === \App\Enums\ResolutionOutcome::Resolved ? 'Flag Resolved' : $log->resolution_outcome_label }}</span>
+                                            <span class="badge badge-completed"><i class="fa-solid fa-circle-check mr-1"></i> {{ $log->resolution_outcome === \App\Enums\ResolutionOutcome::Resolved ? 'Flag Resolved' : $log->resolution_outcome->label() }}</span>
                                         @elseif($log->resolution_outcome === \App\Enums\ResolutionOutcome::FollowUpRequired)
                                             <span class="badge badge-flagged"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Follow-up Required</span>
                                             @if($log->follow_up_notes)
@@ -96,11 +91,11 @@
 
                                     {{-- Submit report --}}
                                     @if(in_array($log->display_status, ['Pending', 'Overdue'], true))
-                                        <a class="btn btn-primary" href="{{ $log->submit_url ?? route('monitoring.create', $log) }}"><i class="fa-solid fa-paper-plane"></i>
+                                        <a class="btn btn-primary" href="{{ route('monitoring.create', $log) }}"><i class="fa-solid fa-paper-plane"></i>
                                             Submit Now
                                         </a>
                                     @elseif($log->display_status === 'Upcoming')
-                                        <span class="text-[#888] text-sm">{{ $log->scheduled_date ? 'Opens '.$log->scheduled_date->format('M d') : 'Unlocks after previous check-in' }}</span>
+                                        <span class="text-[#888] text-sm">Opens {{ $log->scheduled_date->format('M d') }}</span>
                                     @elseif($log->display_status === 'Placement ended')
                                         <span class="text-[#888] text-sm">No further report is required</span>
                                     @else
@@ -138,7 +133,7 @@
                                                         <span class="badge badge-completed">Submitted</span>
                                                         @if($report->resolution_outcome)
                                                             @if($report->resolved_at)
-                                                                <span class="badge badge-completed"><i class="fa-solid fa-circle-check mr-1"></i> {{ $report->resolution_outcome === \App\Enums\ResolutionOutcome::Resolved ? 'Resolved' : $report->resolution_outcome_label }}</span>
+                                                                <span class="badge badge-completed"><i class="fa-solid fa-circle-check mr-1"></i> {{ $report->resolution_outcome === \App\Enums\ResolutionOutcome::Resolved ? 'Resolved' : $report->resolution_outcome->label() }}</span>
                                                             @elseif($report->resolution_outcome === \App\Enums\ResolutionOutcome::FollowUpRequired)
                                                                 <span class="badge badge-flagged"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Follow-up Required</span>
                                                                 @if($report->follow_up_notes)
@@ -152,7 +147,7 @@
                                                         @endif
                                                     </div>
                                                 </td>
-                                                <td><button type="button" class="btn btn-secondary" @if($report->modal_url) data-modal-url="{{ $report->modal_url }}" @endif onclick="openReportViewModal({{ $report->id }}, this.dataset.modalUrl || null)"><i class="fa-solid fa-eye"></i>View</button></td>
+                                                <td><button type="button" class="btn btn-secondary" onclick="openReportViewModal({{ $report->id }})"><i class="fa-solid fa-eye"></i>View</button></td>
                                             </tr>
                                         @endforeach
                                     </tbody>

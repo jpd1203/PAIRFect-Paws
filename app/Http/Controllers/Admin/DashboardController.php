@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Enums\ApplicationStatus;
-use App\Enums\ResolutionOutcome;
 use App\Http\Controllers\Controller;
 use App\Models\AdoptionApplication;
 use App\Models\AuditLog;
@@ -11,8 +10,6 @@ use App\Models\Pet;
 use App\Models\PostAdoptionLog;
 use App\Services\PostAdoptionClock;
 use App\Services\PostAdoptionScheduleService;
-use App\Support\ResearchAdminRecords;
-use App\Support\ResearchMode;
 use Carbon\CarbonImmutable;
 
 class DashboardController extends Controller
@@ -22,34 +19,28 @@ class DashboardController extends Controller
     /**
      * GET /admin/dashboard
      */
-    public function index(ResearchAdminRecords $research)
+    public function index()
     {
-        $workflowReadOnly = ResearchMode::ready();
-        $pets = Pet::query()->when($workflowReadOnly, fn ($query) => $query->whereIn(
-            'pets.id', fn ($catalog) => $catalog->select('pet_id')->from('research_catalog'),
-        ));
-        $totalPets = (clone $pets)->count();
-        $availablePets = $pets->where('availability_status', 'Available')->count();
-        $applications = $workflowReadOnly ? $research->applications() : AdoptionApplication::query();
+        $totalPets = Pet::count();
+        $availablePets = Pet::where('availability_status', 'Available')->count();
 
         $now = CarbonImmutable::now(PostAdoptionScheduleService::TIMEZONE);
         $monthStartUtc = $now->startOfMonth()->utc();
         $monthEndUtc = $now->endOfMonth()->utc();
         $today = $this->clock->today()->toDateString();
 
-        $adoptedThisMonth = (clone $applications)
+        $adoptedThisMonth = AdoptionApplication::query()
             ->where('status', ApplicationStatus::Approved->value)
-            ->when($workflowReadOnly, fn ($query) => $query->whereBetween('approved_at', [$monthStartUtc, $monthEndUtc]),
-                fn ($query) => $query->where(function ($query) use ($monthStartUtc, $monthEndUtc) {
-                    $query->whereBetween('queue_closed_at', [$monthStartUtc, $monthEndUtc])
-                        ->orWhere(function ($fallback) use ($monthStartUtc, $monthEndUtc) {
-                            $fallback->whereNull('queue_closed_at')
-                                ->whereBetween('updated_at', [$monthStartUtc, $monthEndUtc]);
-                        });
-                }))
+            ->where(function ($query) use ($monthStartUtc, $monthEndUtc) {
+                $query->whereBetween('queue_closed_at', [$monthStartUtc, $monthEndUtc])
+                    ->orWhere(function ($fallback) use ($monthStartUtc, $monthEndUtc) {
+                        $fallback->whereNull('queue_closed_at')
+                            ->whereBetween('updated_at', [$monthStartUtc, $monthEndUtc]);
+                    });
+            })
             ->count();
 
-        $pendingApplications = (clone $applications)
+        $pendingApplications = AdoptionApplication::query()
             ->whereIn('status', [
                 ApplicationStatus::Pending->value,
                 ApplicationStatus::DocumentFlagged->value,
@@ -60,38 +51,32 @@ class DashboardController extends Controller
             ])
             ->count();
 
-        $activeMonitoring = $workflowReadOnly
-            ? $research->receivedHandovers()->whereRaw(
-                '(select count(*) from research_checkins where research_checkins.placement_id = research_placements.id) < ?',
-                [count(ResearchMode::MILESTONES)],
-            )->whereDoesntHave('researchCheckIns', fn ($query) => $query
-                ->where('resolution_outcome', ResolutionOutcome::PetReturned->value))->count()
-            : PostAdoptionLog::query()
-                ->afterCompletedHandover()
-                ->beforeRecordedReturn()
-                ->whereNull('submitted_date')
-                ->count();
+        $activeMonitoring = PostAdoptionLog::query()
+            ->afterCompletedHandover()
+            ->beforeRecordedReturn()
+            ->whereNull('submitted_date')
+            ->count();
 
-        $flaggedMonitoring = $workflowReadOnly ? $research->flaggedReports()->count() : PostAdoptionLog::query()
+        $flaggedMonitoring = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->where('is_flagged', true)
             ->whereNull('resolved_at')
             ->count();
 
         $pipeline = [
-            'scheduled' => (clone $applications)->where('status', 'InterviewScheduled')->count(),
-            'underreview' => (clone $applications)->where('status', 'UnderReview')->count(),
-            'approved' => (clone $applications)->where('status', 'Approved')->count(),
-            'rejected' => (clone $applications)->where('status', 'Rejected')->count(),
+            'scheduled' => AdoptionApplication::where('status', 'InterviewScheduled')->count(),
+            'underreview' => AdoptionApplication::where('status', 'UnderReview')->count(),
+            'approved' => AdoptionApplication::where('status', 'Approved')->count(),
+            'rejected' => AdoptionApplication::where('status', 'Rejected')->count(),
         ];
 
-        $recentApplications = (clone $applications)->with(['user', 'pet'])
+        $recentApplications = AdoptionApplication::with(['user', 'pet'])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->take(5)
             ->get();
 
-        $overdueCheckIns = $workflowReadOnly ? collect() : PostAdoptionLog::query()
+        $overdueCheckIns = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->beforeRecordedReturn()
             ->with(['adoptionApplication.user', 'adoptionApplication.pet'])
@@ -101,7 +86,7 @@ class DashboardController extends Controller
             ->take(5)
             ->get();
 
-        $unresolvedFlags = $workflowReadOnly ? $research->flaggedCheckIns(limit: 5) : PostAdoptionLog::query()
+        $unresolvedFlags = PostAdoptionLog::query()
             ->afterCompletedHandover()
             ->with(['adoptionApplication.user', 'adoptionApplication.pet'])
             ->where('is_flagged', true)
@@ -111,10 +96,6 @@ class DashboardController extends Controller
             ->get();
 
         $recentActivity = AuditLog::with('user')
-            ->when($workflowReadOnly, fn ($query) => $query->where(fn ($activity) => $activity
-                ->where('action', '!=', 'Pet Assessed')
-                ->orWhereDoesntHave('user', fn ($actor) => $actor
-                    ->where('is_active', false)->where('email', 'like', 'observer-%@example.invalid'))))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->take(5)
@@ -131,7 +112,7 @@ class DashboardController extends Controller
             'recentApplications',
             'overdueCheckIns',
             'unresolvedFlags',
-            'recentActivity',
+            'recentActivity'
         ));
     }
 }

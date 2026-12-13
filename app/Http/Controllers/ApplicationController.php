@@ -7,21 +7,17 @@ use App\Enums\AvailabilityStatus;
 use App\Enums\DocumentVerificationStatus;
 use App\Models\AdoptionApplication;
 use App\Models\Pet;
-use App\Models\ResearchPlacement;
 use App\Services\AuditLogService;
 use App\Services\DocumentVerificationNotificationService;
 use App\Services\DocumentVerificationService;
 use App\Services\EmailNotificationService;
 use App\Services\KnnRecommendationService;
-use App\Services\Matching\ApplicantRankingService;
 use App\Services\Matching\ApplicationMatchService;
 use App\Services\Matching\MatchingProfileMapper;
 use App\Services\Matching\MatchPresenter;
 use App\Services\PhilippineLocationService;
-use App\Support\AdoptionForm;
 use App\Support\ManilaTime;
 use App\Support\PhilippineAddress;
-use App\Support\ResearchMode;
 use App\ValueObjects\DocumentVerificationResult;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -40,36 +36,10 @@ class ApplicationController extends Controller
         private ApplicationMatchService $matching,
         private MatchingProfileMapper $matchingProfiles,
         private KnnRecommendationService $matcher,
-        private ApplicantRankingService $ranking,
     ) {}
 
     public function index()
     {
-        if (ResearchMode::ready()) {
-            $applications = ResearchPlacement::with('pet')
-                ->where('user_id', Auth::id())
-                ->orderByDesc('created_at')
-                ->orderByDesc('id')
-                ->get();
-
-            $positions = $applications
-                ->where('status', ApplicationStatus::Waitlisted)
-                ->mapWithKeys(function (ResearchPlacement $placement) {
-                    $offset = $placement->pet
-                        ? $this->ranking->eligibleResearchForPet($placement->pet, locked: false)
-                            ->search(fn ($candidate) => $candidate->id === $placement->id)
-                        : false;
-
-                    return [$placement->id => $offset === false ? null : $offset + 1];
-                });
-
-            return view('application.index', [
-                'applications' => $applications,
-                'positions' => $positions,
-                'researchMode' => true,
-            ]);
-        }
-
         $applications = AdoptionApplication::with('pet')
             // Adopter responses never load staff-only interview, decision, ranking,
             // OCR, or audit notes from the application record.
@@ -148,7 +118,7 @@ class ApplicationController extends Controller
             'Interview reschedule requested',
             ["The adopter for application #{$application->id} has requested a different interview time.", 'Review their preferred times in the protected application queue.'],
             'Review Applications',
-            route('admin.applications.index', ['highlight' => $application->id]).'#application-row-'.$application->id,
+            route('admin.applications.index', ['highlight' => $application->id]) . '#application-row-' . $application->id,
             false,
             'interview_reschedule_requested',
             $application->id,
@@ -197,7 +167,18 @@ class ApplicationController extends Controller
 
         $validated = $request->validate([
             'pet_id' => 'required|exists:pets,id',
-            ...AdoptionForm::rules(),
+            'first_name' => 'required|string|max:255',
+            'last_name' => 'required|string|max:255',
+            'email' => 'required|email|max:255',
+            'phone_number' => 'required|string|max:50',
+            'motivation_statement' => 'required|string|max:2000',
+            'physical_activity_level' => 'required|string|max:255',
+            'time_availability' => 'required|string|max:255',
+            'prior_pet_experience' => 'required|string|max:255',
+            'household_composition' => 'required|string|max:255',
+            'document' => 'required|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            'agreed_to_terms' => 'accepted',
+            ...PhilippineLocationService::validationRules(),
         ]);
 
         $address = $this->locations->resolveAddress($validated);
@@ -354,7 +335,7 @@ class ApplicationController extends Controller
                 'Sign in to review its current document-verification state.',
             ],
             'Review Applications',
-            route('admin.applications.index', ['highlight' => $application->id]).'#application-row-'.$application->id,
+            route('admin.applications.index', ['highlight' => $application->id]) . '#application-row-' . $application->id,
             true,
             'application_received_staff',
             $application->id,
