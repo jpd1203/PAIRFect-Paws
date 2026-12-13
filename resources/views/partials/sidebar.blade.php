@@ -7,10 +7,6 @@
 @php
     $isActive = fn (string ...$routeNames) => collect($routeNames)->contains(fn ($r) => request()->routeIs($r));
     $user = auth()->user();
-    $isResearch = \App\Support\ResearchMode::ready();
-    $applicationsActive = $isActive('application.index', 'application.apply', 'application.submit', 'research.preview');
-    $handoverActive = $isActive('adopter.handover.my', 'adopter.handover.status', 'adopter.confirm', 'adopter.handover.notifications', 'research.handover', 'research.receipt');
-    $checkinsActive = $isActive('monitoring.my-checkins', 'monitoring.index', 'research.report');
 
     $adopterApplicationsCount = 0;
     $adopterHandoverCount = 0;
@@ -18,72 +14,45 @@
     $adopterDueReportsCount = 0;
     $adopterOverdueCount = 0;
     $adopterFlaggedCount = 0;
-    $hasReceivedResearchPet = false;
 
     if ($user) {
-        if ($isResearch) {
-            $adopterApplicationsCount = \App\Models\ResearchPlacement::where('user_id', $user->id)
-                ->whereIn('status', [
-                    \App\Enums\ApplicationStatus::Pending->value,
-                    \App\Enums\ApplicationStatus::PrimaryCandidate->value,
-                    \App\Enums\ApplicationStatus::Waitlisted->value,
-                ])
-                ->count();
+        $adopterApplicationsCount = $user->adoptionApplications()
+            ->whereIn('status', [
+                \App\Enums\ApplicationStatus::Pending->value,
+                \App\Enums\ApplicationStatus::UnderReview->value,
+                \App\Enums\ApplicationStatus::InterviewScheduled->value,
+                \App\Enums\ApplicationStatus::DocumentFlagged->value,
+            ])
+            ->count();
 
-            $adopterHandoverCount = \App\Models\ResearchPlacement::where('user_id', $user->id)
-                ->where('status', \App\Enums\ApplicationStatus::Approved->value)
-                ->whereNull('received_at')
-                ->count();
-
-            $hasHandoverAccess = \App\Models\ResearchPlacement::where('user_id', $user->id)
+        $adopterHandoverCount = \App\Models\Handover::where('user_id', $user->id)
+            ->whereNull('adopter_confirmed_at')
+            ->count();
+        $hasHandoverAccess = \App\Models\Handover::where('user_id', $user->id)->exists()
+            || $user->adoptionApplications()
                 ->where('status', \App\Enums\ApplicationStatus::Approved->value)
                 ->exists();
 
-            $hasReceivedResearchPet = \App\Models\ResearchPlacement::where('user_id', $user->id)
-                ->where('status', \App\Enums\ApplicationStatus::Approved->value)
-                ->whereNotNull('received_at')
-                ->exists();
-            $adopterFlaggedCount = $hasReceivedResearchPet
-                ? app(\App\Support\ResearchAdminRecords::class)->flaggedReports($user->id)->count() : 0;
-        } else {
-            $adopterApplicationsCount = $user->adoptionApplications()
-                ->whereIn('status', [
-                    \App\Enums\ApplicationStatus::Pending->value,
-                    \App\Enums\ApplicationStatus::UnderReview->value,
-                    \App\Enums\ApplicationStatus::InterviewScheduled->value,
-                    \App\Enums\ApplicationStatus::DocumentFlagged->value,
-                ])
-                ->count();
+        $approvedLogsBase = \App\Models\PostAdoptionLog::query()
+            ->afterCompletedHandover()
+            ->whereHas('adoptionApplication', function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                  ->where('status', \App\Enums\ApplicationStatus::Approved->value);
+            });
 
-            $adopterHandoverCount = \App\Models\Handover::where('user_id', $user->id)
-                ->whereNull('adopter_confirmed_at')
-                ->count();
-            $hasHandoverAccess = \App\Models\Handover::where('user_id', $user->id)->exists()
-                || $user->adoptionApplications()
-                    ->where('status', \App\Enums\ApplicationStatus::Approved->value)
-                    ->exists();
-
-            $approvedLogsBase = \App\Models\PostAdoptionLog::query()
-                ->afterCompletedHandover()
-                ->whereHas('adoptionApplication', function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                      ->where('status', \App\Enums\ApplicationStatus::Approved->value);
-                });
-
-            $approvedLogs = $approvedLogsBase
-                ->select(['id', 'application_id', 'scheduled_date', 'submitted_date', 'is_flagged', 'resolved_at'])
-                ->get();
-            $webDemo = app(\App\Services\PostAdoptionWebDemoService::class);
-            $adopterDueReportsCount = $approvedLogs
-                ->filter(fn ($log) => !$log->submitted_date && $webDemo->isDue($log))->count();
-            $adopterOverdueCount = $approvedLogs
-                ->filter(fn ($log) => !$log->submitted_date && $webDemo->isOverdue($log))->count();
-            $adopterFlaggedCount = $approvedLogs
-                ->filter(fn ($log) => $log->display_is_flagged)->count();
-        }
+        $approvedLogs = $approvedLogsBase
+            ->select(['id', 'application_id', 'scheduled_date', 'submitted_date', 'is_flagged', 'resolved_at'])
+            ->get();
+        $webDemo = app(\App\Services\PostAdoptionWebDemoService::class);
+        $adopterDueReportsCount = $approvedLogs
+            ->filter(fn ($log) => !$log->submitted_date && $webDemo->isDue($log))->count();
+        $adopterOverdueCount = $approvedLogs
+            ->filter(fn ($log) => !$log->submitted_date && $webDemo->isOverdue($log))->count();
+        $adopterFlaggedCount = $approvedLogs
+            ->filter(fn ($log) => $log->display_is_flagged)->count();
     }
 
-    $hasReceivedPet = ! $isResearch && $user && $user->adoptionApplications()
+    $hasReceivedPet = $user && $user->adoptionApplications()
         ->where('status', \App\Enums\ApplicationStatus::Approved->value)
         ->whereHas('handover', function ($query) {
             $query->where('adopter_outcome', 'received');
@@ -114,8 +83,7 @@
             </a>
 
             <a href="{{ route('application.index') }}"
-               class="menu-item{{ $applicationsActive ? ' active' : '' }}"
-               @if($applicationsActive) aria-current="page" @endif
+               class="menu-item {{ $isActive('application.index', 'application.apply', 'application.submit') ? 'active' : '' }}"
                data-sidebar-dismissible="adopter_applications"
                data-badge-count="{{ $adopterApplicationsCount }}">
                 <i class="fa-solid fa-file fa-lg"></i> My Applications
@@ -128,8 +96,7 @@
             </a>
 
             <a href="{{ route('adopter.handover.my') }}"
-               class="menu-item{{ $handoverActive ? ' active' : '' }}"
-               @if($handoverActive) aria-current="page" @endif
+               class="menu-item {{ $isActive('adopter.handover.my', 'adopter.handover.status', 'adopter.confirm', 'adopter.handover.notifications') ? 'active' : '' }}"
                @if (! $hasHandoverAccess) data-handover-unavailable @endif
                data-sidebar-dismissible="adopter_handover"
                data-badge-count="{{ $adopterHandoverCount }}">
@@ -143,24 +110,7 @@
             </a>
         </div>
 
-@if (\App\Support\ResearchMode::allowsAdopter($user) && $hasReceivedResearchPet)
-        <div class="menu-title">POST-ADOPTION</div>
-        <div class="menu-section">
-            <a href="{{ route('monitoring.my-checkins') }}" class="menu-item{{ $checkinsActive ? ' active' : '' }}"
-               @if($checkinsActive) aria-current="page" @endif>
-                <i class="fa-solid fa-circle-check fa-lg"></i> My Check-ins
-            </a>
-            <a href="{{ route('monitoring.flagged-notice') }}" class="menu-item{{ $isActive('monitoring.flagged-notice') ? ' active' : '' }}"
-               @if($isActive('monitoring.flagged-notice')) aria-current="page" @endif
-               data-sidebar-dismissible="adopter_flagged" data-badge-count="{{ $adopterFlaggedCount }}">
-                <i class="fa-solid fa-triangle-exclamation fa-lg"></i> Flagged Notice
-                @if ($adopterFlaggedCount > 0)
-                    <span class="ml-auto min-w-5 rounded-full bg-status-danger-text px-1.5 py-0.5 text-center text-[.7rem] font-bold leading-none text-white sidebar-dismissible-badge"
-                          id="sidebar-badge-adopter_flagged">{{ $adopterFlaggedCount > 99 ? '99+' : $adopterFlaggedCount }}</span>
-                @endif
-            </a>
-        </div>
-@elseif ($hasReceivedPet)
+@if ($hasReceivedPet)
         <div class="menu-title">POST-ADOPTION</div>
 
         <div class="menu-section">
@@ -231,10 +181,10 @@
     ];
 
     // If currently on an active route, automatically mark it as dismissed
-    @if ($isActive('application.index', 'application.apply', 'application.submit', 'research.preview'))
+    @if ($isActive('application.index', 'application.apply', 'application.submit'))
         try { localStorage.setItem('sidebar_badge_dismissed_adopter_applications', 'true'); } catch (e) {}
     @endif
-    @if ($isActive('adopter.handover.my', 'adopter.handover.status', 'adopter.confirm', 'adopter.handover.notifications', 'research.handover', 'research.receipt'))
+    @if ($isActive('adopter.handover.my', 'adopter.handover.status', 'adopter.confirm', 'adopter.handover.notifications'))
         try { localStorage.setItem('sidebar_badge_dismissed_adopter_handover', 'true'); } catch (e) {}
     @endif
     @if ($isActive('monitoring.submit-report', 'monitoring.create', 'monitoring.capture-challenge', 'monitoring.submit'))

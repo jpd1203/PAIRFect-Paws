@@ -13,20 +13,10 @@ use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\PetController;
 use App\Http\Controllers\RecommendationController;
-use App\Http\Controllers\ResearchCheckInController;
-use App\Http\Controllers\ResearchHandoverController;
-use App\Http\Controllers\ResearchMediaController;
-use App\Http\Controllers\ResearchScenarioController;
 use App\Http\Controllers\TimeTravelController;
 use App\Http\Middleware\EnsureVerificationLinkMatchesUser;
-use App\Http\Middleware\ProtectResearchAdminWorkflow;
-use App\Http\Middleware\ResearchApplicationRouting;
-use App\Http\Middleware\ResearchParticipant;
-use App\Http\Middleware\ResearchRecommendationAccess;
-use App\Http\Middleware\ResearchRegistrationThrottle;
 use App\Models\Pet;
 use App\Services\PetLifeStageClassifier;
-use App\Support\ResearchMode;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -49,14 +39,17 @@ $landingPage = function () {
 Route::get('/', $landingPage)->name('landing');
 Route::get('/home', $landingPage)->name('home');
 
+Route::view('/our-story', 'our-story')->name('our-story');
+Route::view('/adopt-dont-shop', 'adopt-dont-shop')->name('adopt-dont-shop');
 Route::view('/donate', 'donate')->name('donate');
+Route::view('/events', 'events')->name('events');
 Route::view('/terms-and-conditions', 'legal.terms')->name('legal.terms');
 Route::view('/privacy-notice', 'legal.privacy')->name('legal.privacy');
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.store');
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/register', [AuthController::class, 'register'])->middleware(ResearchRegistrationThrottle::class)->name('register.store');
+Route::post('/register', [AuthController::class, 'register'])->name('register.store');
 Route::get('/access-denied', [AuthController::class, 'accessDenied'])->name('access-denied');
 
 Route::middleware('guest')->group(function () {
@@ -97,12 +90,10 @@ Route::middleware(['auth', 'adopter'])->group(function () {
     Route::post('/onboarding/assessment/skip', [RecommendationController::class, 'skipOnboarding'])->name('recommendation.onboarding.skip');
 });
 
-Route::middleware(ResearchRecommendationAccess::class)->group(function () {
-    Route::get('/recommendation', [RecommendationController::class, 'intake'])->name('recommendation.intake');
-    Route::post('/recommendation/start', [RecommendationController::class, 'start'])->name('recommendation.start');
-    Route::get('/recommendation/results', [RecommendationController::class, 'results'])->name('recommendation.results');
-    Route::post('/recommendation/recompute', [RecommendationController::class, 'recompute'])->name('recommendation.recompute');
-});
+Route::get('/recommendation', [RecommendationController::class, 'intake'])->name('recommendation.intake');
+Route::post('/recommendation/start', [RecommendationController::class, 'start'])->name('recommendation.start');
+Route::get('/recommendation/results', [RecommendationController::class, 'results'])->name('recommendation.results');
+Route::post('/recommendation/recompute', [RecommendationController::class, 'recompute'])->name('recommendation.recompute');
 
 // ─── Authenticated Routes ─────────────────────────────────────────────────────
 
@@ -132,25 +123,15 @@ Route::middleware('auth')->group(function () {
         ->name('account.password.update');
 
     Route::get('/admin/handover/{handover}/release-proof', [Admin\HandoverController::class, 'releaseProof'])
-        ->middleware(ProtectResearchAdminWorkflow::class)
         ->name('admin.handover.release-proof');
 
     // ─── Adopter Routes ───────────────────────────────────────────────────────
 
     Route::middleware('adopter')->group(function () {
-        // Redirect bookmarks without presenting or recording study consent.
-        Route::get('/study-information', function () {
-            abort_unless(ResearchMode::ready(), 404);
-
-            return to_route('animal.index');
-        });
 
         // Browse pets (adopter dashboard sidebar)
         Route::get('/animal', function (Request $request) {
             $query = Pet::fullyAssessed()->whereIn('availability_status', ['Available', 'Soft-Reserved']);
-            if (ResearchMode::ready()) {
-                $query->whereIn('pets.id', fn ($catalog) => $catalog->select('pet_id')->from('research_catalog'));
-            }
 
             if ($request->filled('species') && $request->species !== 'All Species') {
                 $query->where('species', $request->species);
@@ -176,36 +157,7 @@ Route::middleware('auth')->group(function () {
             ]);
         })->name('animal.index');
 
-        Route::middleware(['verified', ResearchApplicationRouting::class])->group(function () {
-            Route::prefix('research')->name('research.')->middleware(ResearchParticipant::class)
-                ->controller(ResearchScenarioController::class)->group(function () {
-                    Route::get('/scenarios', 'index')->name('index');
-                    Route::get('/pets/{pet}', 'preview')->name('preview');
-                    Route::post('/pets/{pet}', 'apply')->middleware('throttle:8,1,research-apply')->name('apply');
-                    Route::post('/placements/{placement}/continue', 'continueAdoption')->whereNumber('placement')->name('continue');
-                    Route::post('/placements/{placement}/withdraw', 'withdraw')->whereNumber('placement')->name('withdraw');
-                });
-            Route::get('/research/checkins/{report}/modal', [ResearchCheckInController::class, 'modal'])
-                ->whereNumber('report')
-                ->middleware(ResearchParticipant::class)
-                ->name('research.checkin.modal');
-            Route::post('/research/checkins/{report}/follow-up', [ResearchCheckInController::class, 'followUp'])
-                ->whereNumber('report')->middleware([ResearchParticipant::class, 'throttle:12,1'])
-                ->name('research.checkin.follow-up');
-            Route::prefix('research/placements/{placement}')->name('research.')->middleware(ResearchParticipant::class)->where(['placement' => '[0-9]+'])->group(function () {
-                Route::get('/handover', [ResearchHandoverController::class, 'show'])->name('handover');
-                Route::post('/handover/method', [ResearchHandoverController::class, 'selectMethod'])->middleware('throttle:12,1')->name('handover.method');
-                Route::post('/handover/confirm', [ResearchHandoverController::class, 'confirmSchedule'])->middleware('throttle:12,1')->name('handover.confirm');
-                Route::post('/handover/reschedule', [ResearchHandoverController::class, 'reschedule'])->middleware('throttle:12,1')->name('handover.reschedule');
-                Route::post('/handover/retry', [ResearchHandoverController::class, 'retry'])->middleware('throttle:12,1')->name('handover.retry');
-                Route::get('/receipt', [ResearchHandoverController::class, 'receipt'])->name('receipt');
-                Route::post('/receipt', [ResearchHandoverController::class, 'receive'])->middleware('throttle:12,1')->name('receive');
-                Route::get('/receipt/photo', [ResearchMediaController::class, 'ownedReceipt'])->name('receipt.photo');
-                Route::get('/checkins', [ResearchCheckInController::class, 'show'])->name('report');
-                Route::post('/checkins', [ResearchCheckInController::class, 'store'])->middleware('throttle:8,1,research-checkin')->name('checkin');
-                Route::post('/checkins/{milestone}/capture-challenge', [ResearchCheckInController::class, 'challenge'])
-                    ->whereIn('milestone', ResearchMode::MILESTONES)->middleware('throttle:10,1,research-capture')->name('capture-challenge');
-            });
+        Route::middleware('verified')->group(function () {
             // My Application
             Route::get('/application', [ApplicationController::class, 'index'])->name('application.index');
             Route::post('/applications/{application}/reschedule', [ApplicationController::class, 'requestReschedule'])
@@ -243,22 +195,10 @@ Route::middleware('auth')->group(function () {
 
     // ─── Staff Routes (Volunteer + Admin) ────────────────────────────────────
 
-    Route::middleware(['staff', 'verified', ProtectResearchAdminWorkflow::class])->prefix('admin')->name('admin.')->group(function () {
+    Route::middleware(['staff', 'verified'])->prefix('admin')->name('admin.')->group(function () {
 
         // Dashboard
         Route::get('/dashboard', [Admin\DashboardController::class, 'index'])->name('dashboard');
-        Route::get('/records/{placement}/document', [ResearchMediaController::class, 'document'])
-            ->whereNumber('placement')->middleware('admin')->name('research.document');
-        Route::get('/records/{placement}/document/ocr', [ResearchMediaController::class, 'documentOcr'])
-            ->whereNumber('placement')->middleware('admin')->name('research.document.ocr');
-        Route::get('/records/{placement}/receipt-photo', [ResearchMediaController::class, 'receipt'])
-            ->whereNumber('placement')->name('research.receipt-photo');
-        Route::get('/records/checkins/{report}/video', [ResearchMediaController::class, 'video'])
-            ->whereNumber('report')->name('research.video');
-        Route::post('/records/checkins/{report}/flag', [Admin\ResearchWelfareController::class, 'flag'])
-            ->whereNumber('report')->name('research.monitoring.flag');
-        Route::post('/records/checkins/{report}/resolve', [Admin\ResearchWelfareController::class, 'resolve'])
-            ->whereNumber('report')->middleware('admin')->name('research.monitoring.resolve');
 
         // Admin logout (sidebar uses admin.logout)
         Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -362,7 +302,7 @@ Route::middleware('auth')->group(function () {
 });
 
 // ─── Handover & Adopter Confirmation Link Routes ──────────────────────────────
-Route::middleware(['auth', 'adopter', 'verified', ResearchApplicationRouting::class])->group(function () {
+Route::middleware(['auth', 'adopter', 'verified'])->group(function () {
     Route::post('/adopter/{handover}/schedule/confirm', [HandoverScheduleController::class, 'confirm'])->name('adopter.handover.schedule.confirm');
     Route::post('/adopter/{handover}/schedule/method', [HandoverScheduleController::class, 'selectMethod'])->name('adopter.handover.schedule.method');
     Route::post('/adopter/{handover}/reschedule', [HandoverScheduleController::class, 'requestReschedule'])->name('adopter.handover.reschedule');
@@ -376,7 +316,7 @@ Route::middleware(['auth', 'adopter', 'verified', ResearchApplicationRouting::cl
 });
 
 Route::get('/handover/{handover}/receipt-proof', [HandoverConfirmationController::class, 'receiptProof'])
-    ->middleware(['auth', 'verified', ProtectResearchAdminWorkflow::class])
+    ->middleware(['auth', 'verified'])
     ->name('handover.receipt-proof');
 
 Route::middleware('auth')->prefix('notifications')->name('notifications.')->group(function () {

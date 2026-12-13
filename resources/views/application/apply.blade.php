@@ -1,7 +1,6 @@
 @extends('layouts.app')
 
 @section('title', "Apply to Adopt {$pet->name} - PAIRfect Paws")
-@php($research = $research ?? false)
 
 @section('content')
 
@@ -15,7 +14,7 @@
         <div class="main-content-header">
             <div class="heading-text">
                 <h2>Apply to Adopt {{ $pet->name }}</h2>
-                <p>{{ $research ? 'Complete the required fields to submit your application' : 'Complete all fields to submit your application' }}</p>
+                <p>Complete all fields to submit your application</p>
             </div>
 
             @include('partials.notification-bell')
@@ -26,7 +25,7 @@
             <section class="form-section !mt-4" aria-label="Personality Assessment">
                 <h3>Personality Assessment</h3>
                 <p>✓ Personality questionnaire completed. Last updated: {{ $profile->bfi_completed_at?->format('F j, Y') }}.</p>
-                <p>Your saved assessment and the pet's behavioral profile determine compatibility when you submit. @unless($research) Shelter staff make the final adoption decision. @endunless</p>
+                <p>Your saved assessment and the pet's behavioral profile determine compatibility when you submit. Shelter staff make the final adoption decision.</p>
                 <p>Matching household: {{ $profile->housing_type }}; {{ $profile->has_existing_pets ? 'existing pets' : 'no existing pets' }}; {{ $profile->has_children ? 'children at home' : 'no children at home' }}. Your saved income range informs care-capacity screening.</p>
                 <a class="btn btn-secondary mt-3" href="{{ route('recommendation.intake', ['return_pet' => $pet->id]) }}">Review / Update Assessment</a>
             </section>
@@ -44,7 +43,7 @@
                 </div>
             @endif
 
-            <form action="{{ $research ? route('research.apply', $pet) : route('application.submit') }}" method="POST" enctype="multipart/form-data" novalidate>
+            <form action="{{ route('application.submit') }}" method="POST" enctype="multipart/form-data" novalidate>
                 @csrf
                 <input type="hidden" name="pet_id" value="{{ $pet->id }}">
 
@@ -155,29 +154,16 @@
                         <textarea id="motivation_statement" name="motivation_statement" rows="4" required>{{ old('motivation_statement') }}</textarea>
                     </div>
 
-                        <div class="form-group">
-                            <label for="application_document">
-                                {{ $research ? 'Upload Government ID Showing Your Name and Residential Address (optional)' : 'Upload Government ID Showing Your Name and Residential Address*' }}
-                            </label>
+                    <div class="form-group">
+                        <label>
+                            Upload Government ID Showing Your Name and Residential Address*
+                        </label>
 
-                            <input type="file" id="application_document" name="document" accept=".pdf,.jpg,.jpeg,.png" @required(!$research)>
-                            <p class="mt-2 text-[.72rem] text-[#777]">For automatic verification, use a Philippine National ID or LTO driver's license showing your full name and current residential address. Passports, bills, and other proof-of-address documents are not eligible for automatic verification.</p>
-                            <small class="text-[.72rem] text-[#777]">PDF, JPG, or PNG — max 10MB. OCR extracts text only; PAIRfect Paws does not use facial recognition or biometric matching.</small>
-                            @if($research)
-                                <p class="mt-2 text-[.72rem] text-[#777]">Use a provided sample ID where possible. You can continue without one. Files are stored privately and are available only to authorized administrators.</p>
-                                <div class="checkbox-group mt-2">
-                                    <input type="checkbox" id="document_consent" name="document_consent" value="1" @checked(old('document_consent'))>
-                                    <label for="document_consent">If I upload a document, I agree to private storage and to sending it to Google Cloud Vision for text extraction when automatic checking is enabled. @if (\App\Support\ResearchMode::retainsOcrTextOnUpload()) I also agree to encrypted storage of the extracted text for administrator review. @endif <a class="underline" href="{{ route('legal.privacy') }}">Privacy Notice</a></label>
-                                </div>
-                                @if (\App\Support\ResearchMode::retainsOcrTextOnUpload())
-                                    <input type="hidden" name="document_consent_version" value="{{ \App\Support\ResearchMode::OCR_TEXT_CONSENT_VERSION }}">
-                                @endif
-                                @error('document_consent')<p class="field-error" role="alert">{{ $message }}</p>@enderror
-                                @error('document_consent_version')<p class="field-error" role="alert">{{ $message }}</p>@enderror
-                            @else
-                                <p class="mt-2 text-[.72rem] text-[#777]">Your document and extracted text are stored privately and are accessible only to authorized shelter personnel.</p>
-                            @endif
-                        </div>
+                        <input type="file" name="document" accept=".pdf,.jpg,.jpeg,.png" required>
+                        <p class="mt-2 text-[.72rem] text-[#777]">For automatic verification, use a Philippine National ID or LTO driver's license showing your full name and current residential address. Passports, bills, and other proof-of-address documents are not eligible for automatic verification.</p>
+                        <small class="text-[.72rem] text-[#777]">PDF, JPG, or PNG — max 10MB. OCR extracts text only; PAIRfect Paws does not use facial recognition or biometric matching.</small>
+                        <p class="mt-2 text-[.72rem] text-[#777]">Your document and extracted text are stored privately and are accessible only to authorized shelter personnel.</p>
+                    </div>
 
                     <div class="checkbox-group">
                         <input type="checkbox" id="agreement_terms" name="agreed_to_terms" value="1" required>
@@ -191,7 +177,7 @@
 
                 <div class="submit-container">
                     <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane"></i>
-                        {{ $research && $pet->availability_status->value === 'Soft-Reserved' ? 'Join Waitlist' : 'Submit Application' }}
+                        Submit Application
                     </button>
                 </div>
 
@@ -207,12 +193,6 @@
                 <h3 style="margin: 0; color: #333; font-weight: bold;">Adoption and Data Processing Agreement</h3>
             </div>
             <div class="modal-body custom-scrollbar" style="max-height: 50vh; overflow-y: auto; font-size: 0.95rem; line-height: 1.6; color: #555; padding-right: 10px;">
-                @if($research)
-                    <p><strong>Application and matching</strong><br>
-                        I agree that PAIRfect Paws will use my application and adopter profile to calculate pet compatibility and record my application, handover, and check-in progress.</p>
-                    <br>
-                    <p>Read the <a class="underline" href="{{ route('legal.privacy') }}">Privacy Notice</a> for more about data handling.</p>
-                @else
                 <p>By submitting this application, you are making a formal commitment to the welfare of the animal and agreeing to our shelter protocols. Please read and agree to the following terms:</p>
                 <br>
                 <p><strong>1. Commitment to Animal Welfare</strong><br>
@@ -235,7 +215,6 @@
                 <br>
                 <p><strong>7. Data Privacy and Algorithmic Matching</strong><br>
                 In compliance with Republic Act No. 10173 (Data Privacy Act of 2012), I consent to the collection and secure storage of my personal information, lifestyle details, and submitted identification documents. I explicitly agree to let the system use my adopter profile data in an automated pet matching calculation to help shelter staff find the most compatible animal for my household.</p>
-                @endif
             </div>
             <div class="modal-actions" style="margin-top: 25px; text-align: right;">
                 <button type="button" class="btn btn-secondary" onclick="closeTermsModal()">Close</button>

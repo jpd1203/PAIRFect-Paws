@@ -7,7 +7,6 @@ use App\Models\AdopterProfile;
 use App\Models\Pet;
 use App\Models\User;
 use App\Services\PhilippineLocationService;
-use App\Support\ResearchMode;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -104,7 +103,7 @@ class AuthController extends Controller
             $request->session()->forget('guest_adopter_profile');
         }
 
-        if (Auth::user()->isAdopter() && Auth::user()->matching_onboarding_pending && ! ResearchMode::allowsAdopter(Auth::user())) {
+        if (Auth::user()->isAdopter() && Auth::user()->matching_onboarding_pending) {
             $petId = $this->isValidRedirect($redirectTo) ? $this->intendedPetId($redirectTo) : null;
             if ($petId !== null) {
                 $request->session()->put('matching_return_pet', $petId);
@@ -189,7 +188,7 @@ class AuthController extends Controller
             session(['url.intended' => $redirectTo]);
         }
 
-        return to_route('verification.notice');
+        return redirect()->route('verification.notice');
     }
 
     // ─── Logout ───────────────────────────────────────────────────────────────
